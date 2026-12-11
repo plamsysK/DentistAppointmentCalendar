@@ -1,0 +1,27 @@
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor and IDE settings
+.vscode/
+.idea/
+
+# Local Claude Code settings (may hold personal permissions)
+.claude/settings.local.json
+
+# Environment and secret files (never commit credentials or patient data config)
+.env
+.env.*
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+__pycache__/
+*.pyc
+
+# Local databases and logs
+*.db
+*.sqlite
+*.log
