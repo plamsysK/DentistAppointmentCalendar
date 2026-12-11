@@ -31,7 +31,8 @@
 
 ## Phase 1: MVP (login + calendar)
 1. **Repo layout:** `/web` (React) and `/api` (C# Function App, with `Http/` and `Timers/` folders).
-2. **EF Core models:** Clinics, Dentists, Rooms, Patients, Appointments, Users, Consents, LoginCodes, EmailConfirmations.
+2. **EF Core models:** Clinics, Dentists, Rooms, Patients, Appointments, BlockedTimes, Users, Consents, LoginCodes, EmailConfirmations, AuditLog.
+   - **Appointment statuses:** Pending, Booked, Auto-saved, Rejected, Cancelled, Arrived, Completed, NoShow.
 
 3. **Database wake-up handling** (the SQL free tier pauses after 15 minutes idle):
    - **Frontend:**
@@ -71,20 +72,87 @@
    - Code requests are rate-limited per email and per IP.
    - On success, the API returns a signed JWT that expires in 8 hours.
 
-7. **Roles:** patient (default), dentist, receptionist, admin.
-   - The admin invites staff by email.
+7. **Roles:** patient (default), dentist, admin.
+   - The admin invites dentists by email.
    - The API checks the role on every request.
 
+   | Action | Admin | Dentist | Patient |
+   |---|---|---|---|
+   | Approve/reject booking requests | ✅ all | ✅ own | ❌ |
+   | Change or cancel appointments | ✅ all | ✅ own | ✅ own, only more than 24 hours before the appointment |
+   | Block time | ✅ all | ✅ own | ❌ |
+   | Bulk reschedule | ✅ all | ✅ own | ❌ |
+   | Invite dentists | ✅ | ❌ | ❌ |
+
 8. **Calendar:**
-   - Day and week views, per dentist or room, color-coded.
-   - Create, edit and cancel appointments, with overlap checks.
+   - Day and week views, per dentist or room, color-coded by status.
    - Patient list and search.
 
-## Phase 2: Patients and email
-1. Public booking page that shows free slots. Logged-in patients only.
-2. Email confirmation when an appointment is booked or cancelled.
-3. **Timer job:** reminder emails sent daily, 24 hours before.
-4. **Timer job:** recall emails for checkups every 6 or 12 months.
+9. **Changing appointments (admin and dentist):**
+   - **Drag and drop** to move an appointment to another time or day.
+   - **Resize** the block to change its length.
+   - **Edit form** (click): date, time, length, dentist, room, procedure, notes.
+   - **Reassign** to another dentist or room.
+   - **Cancel** with a reason. The appointment stays in history and is not deleted.
+   - **No-show:** mark that the patient didn't come.
+   - **Status changes:** Booked → Arrived → Completed.
+
+10. **Safety rules:**
+    - Overlap check for the same dentist or room.
+    - No booking outside working hours or in blocked time.
+    - Confirm dialog before moving or cancelling.
+    - Undo for a few seconds after a drag.
+    - Audit log of who changed what, and when.
+    - Concurrency check (row version): if two people edit the same appointment, the second one is warned instead of silently overwriting the first.
+
+11. **Patient emails on changes:**
+    - Moving or cancelling sends an email automatically.
+    - A "Notify patient" checkbox, on by default, lets staff skip the email for small fixes.
+
+## Phase 2: Patient booking and email
+1. **Booking page:** shows free slots. Logged-in patients only.
+   - Slots that start within the next 24 hours are greyed out and can't be booked.
+
+2. **Booking request flow:**
+   1. **The patient books.** The status is **Pending**, shown striped in the dentist's calendar.
+      - The slot is held, so no other patient can take it.
+   2. **The admin and dentist are notified,** by email and in the "Pending approvals" list (count badge).
+   3. **Approve:** the status becomes **Booked**, and the patient gets a confirmation email.
+   4. **Reject:** the slot is freed, and the patient gets an email with the reason and a link to book again.
+   5. **Nobody acts:** the status becomes **Auto-saved** (amber) when either of these comes first:
+      - 24 hours pass after the request, or
+      - the appointment is less than 24 hours away (lock time).
+
+      An Auto-saved appointment:
+      - takes up a 30-minute slot in the dentist's calendar;
+      - triggers an email telling the patient the request is saved and awaits final confirmation;
+      - can still be approved, rejected or moved by the admin or dentist.
+   6. **Bookings made by the admin or dentist** are Booked right away.
+
+3. **24-hour lock per appointment (patients only):**
+   - Within 24 hours of an appointment's start, patients can't book, change or cancel it in the app.
+   - The app shows "Please call the clinic."
+   - The admin and dentist can still change it, e.g. for emergencies.
+
+4. **Timer job (every 5 minutes):**
+   - Pending → Auto-saved when 24 hours have passed since the request.
+   - Pending → Auto-saved when the appointment is less than 24 hours away.
+
+5. **Settings:**
+   - `PendingToAutoSavedHours = 24`
+   - `AutoSavedSlotMinutes = 30`
+   - `PatientLockHoursBeforeAppointment = 24`
+   - `ClinicTimeZone = Europe/Sofia`
+
+6. **More calendar tools (admin and dentist):**
+   - **Repeat:** create a series (e.g. weekly for 4 weeks) and edit one or all of it.
+   - **Block time:** breaks, holidays, sick days.
+   - **Bulk reschedule:** move or cancel all of a dentist's appointments for a day.
+
+7. **Patient "My appointments" page:** shows each appointment's status (Pending, Booked, Auto-saved, Rejected, Cancelled).
+
+8. **Timer job:** reminder emails sent daily, 24 hours before.
+9. **Timer job:** recall emails for checkups every 6 or 12 months.
 
 ## Phase 3: Clinical
 1. Teeth chart (SVG) and procedures per tooth.
